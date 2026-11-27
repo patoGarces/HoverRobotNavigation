@@ -16,6 +16,7 @@ import os
 import shutil
 import psutil
 from std_msgs.msg import String
+import subprocess
 
 
 class HoverRobotWebSocketBridge(Node):
@@ -167,6 +168,27 @@ class HoverRobotWebSocketBridge(Node):
         except websockets.exceptions.ConnectionClosed:
             pass
 
+    async def command_listener(self, websocket):
+        async for message in websocket:
+            if not isinstance(message, str):
+                continue
+
+            try:
+                command = json.loads(message)
+
+                if command.get('type') != 'command':
+                    continue
+
+                action = command.get('action')
+
+                if action == 'shutdown':
+                    self.get_logger().warning('Shutdown command received')
+
+                    subprocess.Popen(['sudo', 'shutdown', '-h', 'now'])
+
+            except json.JSONDecodeError:
+                self.get_logger().warning('Invalid command JSON')
+
     async def client_handler(self, websocket):
 
         client = {
@@ -176,6 +198,10 @@ class HoverRobotWebSocketBridge(Node):
         }
 
         self.connected_clients.append(client)
+
+        command_task = asyncio.create_task(
+            self.command_listener(websocket)
+        )
 
         self.get_logger().info(
             f'Client connected: {websocket.remote_address}'
@@ -239,6 +265,8 @@ class HoverRobotWebSocketBridge(Node):
                 f'WebSocket client error: {type(e).__name__}: {e}'
             )
         finally:
+            command_task.cancel()
+
             if client in self.connected_clients:
                 self.connected_clients.remove(client)
 
