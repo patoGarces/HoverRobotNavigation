@@ -184,7 +184,8 @@ class HoverRobotWebSocketBridge(Node):
                 if action == 'shutdown':
                     self.get_logger().warning('Shutdown command received')
 
-                    subprocess.Popen(['sudo', 'shutdown', '-h', 'now'])
+                    # subprocess.Popen(['sudo', 'shutdown', '-h', 'now'])
+                    subprocess.Popen(['/usr/bin/sudo', '-n', '/usr/sbin/shutdown', '-h', 'now'])
 
             except json.JSONDecodeError:
                 self.get_logger().warning('Invalid command JSON')
