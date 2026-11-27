@@ -213,6 +213,7 @@ class HoverRobotWebSocketBridge(Node):
                     'data_size': len(msg.data)
                 }
 
+                start = time.perf_counter()
                 async with client['lock']:
 
                     await websocket.send(
@@ -223,8 +224,9 @@ class HoverRobotWebSocketBridge(Node):
                         bytes(msg.data)
                     )
 
+                elapsedTime = (time.perf_counter() - start) * 1000
                 self.get_logger().info(
-                    f'Cloud sent: sequence={sequence}, bytes={len(msg.data)}'
+                    f'Cloud sent: sequence={sequence}, bytes={len(msg.data)}, elapsed time={elapsedTime:.2f} ms'
                 )
 
         except websockets.exceptions.ConnectionClosed as e:
