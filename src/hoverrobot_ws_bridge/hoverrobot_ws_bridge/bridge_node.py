@@ -17,6 +17,7 @@ import shutil
 import psutil
 from std_msgs.msg import String
 import subprocess
+import numpy as np
 
 
 class HoverRobotWebSocketBridge(Node):
@@ -58,20 +59,83 @@ class HoverRobotWebSocketBridge(Node):
             f'WebSocket Bridge initialized. Topic pointcloud: {self.topicPointcloud} Topic telemetry: {self.topicTelemetry}'
         )
 
-    def pointcloud_callback(self, msg: PointCloud2):
+    def compact_pointcloud(self, msg: PointCloud2) -> PointCloud2:
+        fields = {field.name: field for field in msg.fields}
 
+        if not all(name in fields for name in ('x', 'y', 'z')):
+            return msg
+
+        xyz = [fields[name] for name in ('x', 'y', 'z')]
+
+        if any(field.datatype != 7 or field.count != 1 for field in xyz):
+            return msg
+
+        if msg.width == 0 or msg.height == 0:
+            return msg
+
+        if len(msg.data) < msg.row_step * msg.height:
+            return msg
+
+        float_type = '>f4' if msg.is_bigendian else '<f4'
+
+        point_dtype = np.dtype({
+            'names': ['x', 'y', 'z'],
+            'formats': [float_type, float_type, float_type],
+            'offsets': [field.offset for field in xyz],
+            'itemsize': msg.point_step
+        })
+
+        points = np.ndarray(
+            shape=(msg.height, msg.width),
+            dtype=point_dtype,
+            buffer=msg.data,
+            strides=(msg.row_step, msg.point_step)
+        )
+
+        valid = (
+            np.isfinite(points['x']) &
+            np.isfinite(points['y']) &
+            np.isfinite(points['z'])
+        )
+
+        compacted = points[valid]
+        compact_msg = PointCloud2()
+
+        compact_msg.header = msg.header
+        compact_msg.height = 1
+        compact_msg.width = len(compacted)
+        compact_msg.fields = msg.fields
+        compact_msg.is_bigendian = msg.is_bigendian
+        compact_msg.point_step = msg.point_step
+        compact_msg.row_step = len(compacted) * msg.point_step
+        compact_msg.data = compacted.tobytes()
+        compact_msg.is_dense = True
+
+        return compact_msg
+
+    # def pointcloud_callback(self, msg: PointCloud2):
+
+    #     if not self.loop or not self.connected_clients:
+    #         return
+
+    #     self.sequence += 1
+
+    #     packet = (self.sequence, msg)
+
+    #     # Schedule delivery on the asyncio event loop.
+    #     self.loop.call_soon_threadsafe(
+    #         self.broadcast_latest,
+    #         packet
+    #     )
+
+    def pointcloud_callback(self, msg: PointCloud2):
         if not self.loop or not self.connected_clients:
             return
 
         self.sequence += 1
-
-        packet = (self.sequence, msg)
-
-        # Schedule delivery on the asyncio event loop.
-        self.loop.call_soon_threadsafe(
-            self.broadcast_latest,
-            packet
-        )
+        compact_msg = self.compact_pointcloud(msg)
+        packet = (self.sequence, compact_msg)
+        self.loop.call_soon_threadsafe(self.broadcast_latest, packet)
 
     def broadcast_latest(self, packet):
 
