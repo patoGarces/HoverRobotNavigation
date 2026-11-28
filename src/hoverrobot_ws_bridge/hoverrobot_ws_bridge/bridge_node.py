@@ -119,21 +119,6 @@ class HoverRobotWebSocketBridge(Node):
 
         return compact_msg
 
-    # def pointcloud_callback(self, msg: PointCloud2):
-
-    #     if not self.loop or not self.connected_clients:
-    #         return
-
-    #     self.sequence += 1
-
-    #     packet = (self.sequence, msg)
-
-    #     # Schedule delivery on the asyncio event loop.
-    #     self.loop.call_soon_threadsafe(
-    #         self.broadcast_latest,
-    #         packet
-    #     )
-
     def pointcloud_callback(self, msg: PointCloud2):
         if not self.loop or not self.connected_clients:
             return
