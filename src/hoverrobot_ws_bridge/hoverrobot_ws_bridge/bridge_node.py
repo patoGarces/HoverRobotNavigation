@@ -59,6 +59,7 @@ class HoverRobotWebSocketBridge(Node):
             f'WebSocket Bridge initialized. Topic pointcloud: {self.topicPointcloud} Topic telemetry: {self.topicTelemetry}'
         )
 
+
     def compact_pointcloud(self, msg: PointCloud2) -> PointCloud2:
         fields = {field.name: field for field in msg.fields}
 
@@ -78,37 +79,42 @@ class HoverRobotWebSocketBridge(Node):
 
         float_type = '>f4' if msg.is_bigendian else '<f4'
 
-        point_dtype = np.dtype({
-            'names': ['x', 'y', 'z'],
-            'formats': [float_type, float_type, float_type],
-            'offsets': [field.offset for field in xyz],
-            'itemsize': msg.point_step
-        })
+        coordinates = [
+            np.ndarray(
+                shape=(msg.height, msg.width),
+                dtype=float_type,
+                buffer=msg.data,
+                offset=field.offset,
+                strides=(msg.row_step, msg.point_step)
+            )
+            for field in xyz
+        ]
 
-        points = np.ndarray(
+        valid = (
+            np.isfinite(coordinates[0]) &
+            np.isfinite(coordinates[1]) &
+            np.isfinite(coordinates[2])
+        )
+
+        raw_points = np.ndarray(
             shape=(msg.height, msg.width),
-            dtype=point_dtype,
+            dtype=np.dtype(f'V{msg.point_step}'),
             buffer=msg.data,
             strides=(msg.row_step, msg.point_step)
         )
 
-        valid = (
-            np.isfinite(points['x']) &
-            np.isfinite(points['y']) &
-            np.isfinite(points['z'])
-        )
+        compacted_data = raw_points[valid].tobytes()
+        point_count = len(compacted_data) // msg.point_step
 
-        compacted = points[valid]
         compact_msg = PointCloud2()
-
         compact_msg.header = msg.header
         compact_msg.height = 1
-        compact_msg.width = len(compacted)
+        compact_msg.width = point_count
         compact_msg.fields = msg.fields
         compact_msg.is_bigendian = msg.is_bigendian
         compact_msg.point_step = msg.point_step
-        compact_msg.row_step = len(compacted) * msg.point_step
-        compact_msg.data = compacted.tobytes()
+        compact_msg.row_step = len(compacted_data)
+        compact_msg.data = compacted_data
         compact_msg.is_dense = True
 
         return compact_msg
